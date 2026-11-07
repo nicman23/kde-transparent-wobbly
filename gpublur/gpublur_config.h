@@ -23,6 +23,8 @@ public:
     void save() override;
 
 private:
+    void detectWindow();
+
     ::Ui::GpuBlurEffectConfigForm ui;
 };
 

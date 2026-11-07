@@ -26,6 +26,7 @@ namespace KWin
 {
 
 class ColorDescription;
+class WindowCapture;
 class GLFramebuffer;
 class GLShader;
 class GLTexture;
@@ -95,12 +96,8 @@ private:
         GLuint pbo = 0;
         GLsync fence = nullptr;
 
-        Offscreen window;
-        std::shared_ptr<ColorDescription> windowColor;
-        bool windowDirty = true;
-        bool capturing = false;
+        std::unique_ptr<WindowCapture> window;
         ItemEffect itemEffect;
-        QMetaObject::Connection damaged;
     };
 
     static Offscreen allocate(GLenum format, const QSize &size, GLenum filter);
@@ -113,7 +110,6 @@ private:
 
     void pollEnergy(Wobble &wobble);
     bool simulate(EffectWindow *w, Wobble &wobble, std::chrono::nanoseconds delta);
-    bool capture(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, Wobble &wobble);
     GLTexture *blurBackground(const RenderTarget &renderTarget, const RenderViewport &viewport, const Region &deviceRegion, const Rect &backgroundRect);
     RectF bounds(EffectWindow *w) const;
 

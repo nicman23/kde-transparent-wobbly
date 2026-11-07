@@ -107,6 +107,18 @@ def shot(name):
     Image.frombuffer("RGBA", (width, height), data, "raw", raw, stride, 1).convert("RGB").save(f"{out}/{name}.png")
 
 
+if os.environ.get("CLICKS"):
+    # left-click each "x,y" in turn ("x,y;x,y;..."), a screenshot after each
+    for i, point in enumerate(os.environ["CLICKS"].split(";")):
+        x, y = map(float, point.split(","))
+        move(x, y)
+        time.sleep(0.3)
+        button(True)
+        button(False)
+        time.sleep(1.5)
+        shot(f"click-{i}")
+    sys.exit(0)
+
 move(x0, y0)
 time.sleep(0.2)
 shot("before")

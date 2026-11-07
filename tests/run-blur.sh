@@ -2,7 +2,8 @@
 # Headless blur test: a translucent Konsole asking for blur, over a busy backdrop. KWin's log: tmp/blur/kwin.log
 # Usage: run-blur.sh <outdir> <effect,...>   effects to enable, e.g. gpublur or blur or "gpublur,gpuwobbly"
 # Without DRAG=1 it only screenshots; with DRAG=1 it drags the window, with RIGHT_CLICK=1 it opens a
-# context menu. env: KWINRC_EXTRA (appended to kwinrc), CLIENT=dolphin, KVANTUM_NO_BLUR=1
+# context menu, with CLICKS="x,y;..." it clicks those. env: KWINRC_EXTRA (appended to kwinrc), CLIENT=dolphin,
+# KVANTUM_NO_BLUR=1, KVANTUM_THEME, KCM=1 (also opens the GPU Blur settings)
 set -eu
 OUT=$1 EFFECTS=$2
 HERE=$(dirname "$(realpath "$0")")
@@ -35,15 +36,15 @@ PR
 CLIENT=${CLIENT:-konsole}
 if [ "$CLIENT" = dolphin ]; then
     mkdir -p "$XDG_CONFIG_HOME/Kvantum"
-    printf '[General]\ntheme=KvRoughGlass\n' > "$XDG_CONFIG_HOME/Kvantum/kvantum.kvconfig"
+    printf '[General]\ntheme=%s\n' "${KVANTUM_THEME:-KvRoughGlass}" > "$XDG_CONFIG_HOME/Kvantum/kvantum.kvconfig"
     if [ "${KVANTUM_NO_BLUR:-0}" = 1 ]; then
         # a translucent theme that does not ask KWin for blur
         mkdir -p "$XDG_CONFIG_HOME/Kvantum/KvRoughGlass"
         sed 's/^blurring=true/blurring=false/; s/^popup_blurring=true/popup_blurring=false/' \
             /usr/share/Kvantum/KvRoughGlass/KvRoughGlass.kvconfig > "$XDG_CONFIG_HOME/Kvantum/KvRoughGlass/KvRoughGlass.kvconfig"
     fi
-    export QT_STYLE_OVERRIDE=kvantum
-    CLIENT_CMD="dolphin --new-window $HOME"
+
+    CLIENT_CMD="env QT_STYLE_OVERRIDE=kvantum dolphin --new-window $HOME" # the client only, not KWin
 else
     CLIENT_CMD="konsole --profile Test --nofork"
 fi
@@ -54,12 +55,15 @@ exec "$HERE/headless.sh" bash -c '
   /usr/lib/qt6/bin/qml '"$HERE"'/back.qml > /dev/null 2>&1 &
   sleep 1
   $CLIENT_CMD > "$T"/client.log 2>&1 &
+  [ "${KCM:-0}" = 1 ] && kcmshell6 kwin/effects/configs/kwin_gpublur_config > "$T"/kcm.log 2>&1 &
   sleep 2.5
   id=$(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript '"$HERE"'/place.js place)
   qdbus6 org.kde.KWin /Scripting/Script$id org.kde.kwin.Script.run
   sleep 0.7
   qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadedEffects | tr "\n" " "; echo
-  if [ "${RIGHT_CLICK:-0}" = 1 ]; then
+  if [ -n "${CLICKS:-}" ]; then
+    python3 '"$HERE"'/drive.py '"$OUT"' 0 0 0 0
+  elif [ "${RIGHT_CLICK:-0}" = 1 ]; then
     python3 '"$HERE"'/drive.py '"$OUT"' 700 450 700 450
   elif [ "${DRAG:-0}" = 1 ]; then
     python3 '"$HERE"'/drive.py '"$OUT"' 600 215 750 315

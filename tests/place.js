@@ -7,6 +7,9 @@ for (const w of workspace.windowList()) {
         w.frameGeometry = {x: 300, y: 200, width: 500, height: 380};
         workspace.activeWindow = w;
     }
+    if (w.resourceClass.includes("kcmshell")) {
+        w.frameGeometry = {x: 640, y: 40, width: 620, height: 520};
+    }
     if (w.resourceClass.includes("konsole") || w.resourceClass.includes("dolphin")) {
         w.frameGeometry = {x: 300, y: 200, width: 600, height: 400};
         workspace.activeWindow = w;

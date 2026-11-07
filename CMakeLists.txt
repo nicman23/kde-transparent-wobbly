@@ -8,7 +8,7 @@ include(KDECMakeSettings)
 include(KDECompilerSettings NO_POLICY_SCOPE)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Quick Widgets DBus)
-find_package(KF6 REQUIRED COMPONENTS Config CoreAddons WindowSystem KCMUtils I18n)
+find_package(KF6 REQUIRED COMPONENTS Config CoreAddons WindowSystem KCMUtils I18n WidgetsAddons)
 find_package(KDecoration3 REQUIRED)
 find_package(KWin REQUIRED)
 find_package(KWinDBusInterface REQUIRED)

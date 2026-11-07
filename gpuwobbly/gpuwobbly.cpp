@@ -9,6 +9,7 @@
 
 #include "gpuwobbly.h"
 #include "blursettings.h"
+#include "windowcapture.h"
 #include "core/output.h"
 #include "core/rendertarget.h"
 #include "core/renderviewport.h"
@@ -101,7 +102,6 @@ GpuWobblyEffect::Wobble::~Wobble()
     if (pbo) {
         glDeleteBuffers(1, &pbo);
     }
-    QObject::disconnect(damaged);
 }
 
 GpuWobblyEffect::GpuWobblyEffect()
@@ -219,11 +219,7 @@ void GpuWobblyEffect::startMovedResized(EffectWindow *w)
         slot = std::make_unique<Wobble>();
         slot->rect = w->frameGeometry();
         slot->itemEffect = ItemEffect(w->windowItem());
-        slot->damaged = connect(w, &EffectWindow::windowDamaged, this, [this](EffectWindow *window) {
-            if (const auto it = m_windows.find(window); it != m_windows.end()) {
-                it->second->windowDirty = true;
-            }
-        });
+        slot->window = std::make_unique<WindowCapture>(w);
     }
 
     Wobble &wobble = *slot;
@@ -412,48 +408,6 @@ bool GpuWobblyEffect::simulate(EffectWindow *w, Wobble &wobble, std::chrono::nan
     return true;
 }
 
-bool GpuWobblyEffect::capture(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, Wobble &wobble)
-{
-    const qreal scale = viewport.scale();
-    const RectF geometry = w->expandedGeometry();
-    const QSize size = (geometry.size() * scale).toSize();
-    if (size.isEmpty()) {
-        wobble.window = {};
-        return true;
-    }
-    if (!wobble.window.texture || wobble.window.texture->size() != size) {
-        wobble.window = allocate(GL_RGBA8, size, GL_LINEAR);
-        if (!wobble.window.framebuffer) {
-            return false;
-        }
-        wobble.windowDirty = true;
-    }
-    // capture in the encoding of the output, then window and background blend without conversions
-    if (wobble.windowColor != renderTarget.colorDescription()) {
-        wobble.windowColor = renderTarget.colorDescription();
-        wobble.windowDirty = true;
-    }
-    if (!wobble.windowDirty) {
-        return true;
-    }
-
-    RenderTarget target(wobble.window.framebuffer.get(), wobble.windowColor);
-    RenderViewport targetViewport(geometry, scale, target, QPoint());
-    GLFramebuffer::pushFramebuffer(wobble.window.framebuffer.get());
-    glClearColor(0, 0, 0, 0);
-    glClear(GL_COLOR_BUFFER_BIT);
-
-    WindowPaintData data;
-    data.setOpacity(1.0);
-    wobble.capturing = true;
-    const bool ok = effects->drawWindow(target, targetViewport, w, PAINT_WINDOW_TRANSFORMED | PAINT_WINDOW_TRANSLUCENT, Region::infinite(), data);
-    wobble.capturing = false;
-    GLFramebuffer::popFramebuffer();
-
-    wobble.windowDirty = !ok;
-    return ok;
-}
-
 GLTexture *GpuWobblyEffect::blurBackground(const RenderTarget &renderTarget, const RenderViewport &viewport, const Region &deviceRegion, const Rect &backgroundRect)
 {
     // a blit cannot convert between float and fixed point, match the output
@@ -508,19 +462,19 @@ GLTexture *GpuWobblyEffect::blurBackground(const RenderTarget &renderTarget, con
 bool GpuWobblyEffect::drawWindow(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, int mask, const Region &deviceRegion, WindowPaintData &data)
 {
     const auto it = m_windows.find(w);
-    if (it == m_windows.end() || it->second->capturing || !it->second->state[0].texture) {
+    if (it == m_windows.end() || it->second->window->capturing() || !it->second->state[0].texture) {
         return effects->drawWindow(renderTarget, viewport, w, mask, deviceRegion, data);
     }
     Wobble &wobble = *it->second;
 
-    if (!capture(renderTarget, viewport, w, wobble)) {
+    if (!wobble.window->update(renderTarget, viewport)) {
         return false;
     }
     // The bound keeps its size while the window moves, so the textures are not reallocated per frame.
     // It is all repainted every frame, while pixels beyond it may be stale: the blur clamps at its
     // edge instead of reading further, which is far enough from the window not to show.
     const Rect backgroundRect = bounds(w).toAlignedRect();
-    if (!wobble.window.texture || !backgroundRect.intersects(viewport.renderRect().toAlignedRect())) {
+    if (!wobble.window->texture() || !backgroundRect.intersects(viewport.renderRect().toAlignedRect())) {
         return true;
     }
     GLTexture *background = blurBackground(renderTarget, viewport, deviceRegion, backgroundRect);
@@ -550,7 +504,7 @@ bool GpuWobblyEffect::drawWindow(const RenderTarget &renderTarget, const RenderV
     glActiveTexture(GL_TEXTURE2);
     background->bind();
     glActiveTexture(GL_TEXTURE1);
-    wobble.window.texture->bind();
+    wobble.window->texture()->bind();
     glActiveTexture(GL_TEXTURE0);
     wobble.state[wobble.current].texture->bind();
 

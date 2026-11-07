@@ -25,6 +25,7 @@ namespace KWin
 {
 
 class BackgroundEffectItem;
+class WindowCapture;
 class GLFramebuffer;
 class GLShader;
 class GLTexture;
@@ -73,6 +74,9 @@ private:
         std::optional<RegionF> frame;
         std::unique_ptr<BackgroundEffectItem> item;
         std::unordered_map<RenderView *, RenderData> render;
+        // Popups blurred without asking: the blur follows the popup's own alpha, so that it
+        // leaves out a shadow the popup paints itself (menus of many themes do).
+        std::unique_ptr<WindowCapture> shape;
     };
 
     static Offscreen allocate(GLenum format, const QSize &size);
@@ -89,6 +93,7 @@ private:
     RegionF decorationBlurRegion(const EffectWindow *w) const;
     RegionF blurRegion(EffectWindow *w) const;
     bool isTranslucent(const EffectWindow *w) const;
+    bool isBlacklisted(const EffectWindow *w) const;
     bool shouldBlur(const EffectWindow *w, int mask, const WindowPaintData &data) const;
     void blur(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, const Region &deviceRegion, WindowPaintData &data);
 
@@ -98,6 +103,7 @@ private:
     int m_margin = 0; // reach of the blur, logical px
     float m_noise = 0.0;
     bool m_blurAll = true;
+    QStringList m_blacklist; // window classes never blurred, lower case
     QMatrix4x4 m_colorMatrix;
 
     std::unordered_map<EffectWindow *, BlurData> m_windows;

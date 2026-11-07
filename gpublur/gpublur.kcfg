@@ -17,5 +17,9 @@
         <entry name="BlurAllTranslucent" type="Bool">
             <default>true</default>
         </entry>
+        <entry name="Blacklist" type="StringList">
+            <!-- window classes (resource class or name) never blurred -->
+            <default></default>
+        </entry>
     </group>
 </kcfg>

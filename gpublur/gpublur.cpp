@@ -10,6 +10,7 @@
 #include "gpublur.h"
 #include "gpublurconfig.h"
 #include "blursettings.h"
+#include "windowcapture.h"
 #include "core/output.h"
 #include "core/rendertarget.h"
 #include "core/renderviewport.h"
@@ -113,8 +114,15 @@ void GpuBlurEffect::reconfigure(ReconfigureFlags)
     m_noise = settings.noise;
     m_colorMatrix = settings.colorMatrix;
     const bool blurAll = GpuBlurConfig::blurAllTranslucent();
-    const bool blurAllChanged = blurAll != m_blurAll;
+    QStringList blacklist;
+    for (const QString &windowClass : GpuBlurConfig::blacklist()) {
+        if (!windowClass.trimmed().isEmpty()) {
+            blacklist.append(windowClass.trimmed().toLower());
+        }
+    }
+    const bool blurAllChanged = blurAll != m_blurAll || blacklist != m_blacklist;
     m_blurAll = blurAll;
+    m_blacklist = blacklist;
 
     for (auto &[window, data] : m_windows) {
         updateItem(window, data);
@@ -216,17 +224,32 @@ void GpuBlurEffect::updateBlurRegion(EffectWindow *w)
     }
 
     // Blur all translucent windows: blur the whole window behind what does not ask for it.
+    bool forced = false;
     if (m_blurAll && !w->isDesktop()) {
         if (!content.has_value() && isTranslucent(w)) {
             content = RegionF(); // empty means the whole window
+            forced = true;
         }
         if (!frame.has_value() && w->decorationHasAlpha() && w->decoration()) {
             frame = RegionF(w->decoration()->rect()) - w->contentsRect();
         }
     }
 
+    if (isBlacklisted(w)) {
+        content.reset();
+        frame.reset();
+    }
+
     if (content.has_value() || frame.has_value()) {
         BlurData &data = m_windows[w];
+        if (forced && w->isPopupWindow()) {
+            if (!data.shape) {
+                data.shape = std::make_unique<WindowCapture>(w);
+            }
+        } else if (data.shape) {
+            effects->makeOpenGLContextCurrent();
+            data.shape.reset();
+        }
         data.content = content;
         data.frame = frame;
         if (!data.item) {
@@ -246,6 +269,18 @@ void GpuBlurEffect::updateItem(EffectWindow *w, BlurData &data)
     // pixels inside the region: like the blur effect, it clamps at the edge instead of reading beyond.
     data.item->setPixelsToExpandRepaintsBelowOpaqueRegions(m_margin);
     data.item->setEffectBoundingRect(blurRegion(w).boundingRect());
+}
+
+bool GpuBlurEffect::isBlacklisted(const EffectWindow *w) const
+{
+    if (m_blacklist.isEmpty()) {
+        return false;
+    }
+    // "resourceName resourceClass"; either matches, as in window rules
+    const QStringList names = w->windowClass().toLower().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    return std::any_of(names.begin(), names.end(), [this](const QString &name) {
+        return m_blacklist.contains(name);
+    });
 }
 
 bool GpuBlurEffect::isTranslucent(const EffectWindow *w) const
@@ -404,6 +439,9 @@ void GpuBlurEffect::prePaintScreen(ScreenPrePaintData &data)
 
 bool GpuBlurEffect::drawWindow(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, int mask, const Region &deviceRegion, WindowPaintData &data)
 {
+    if (const auto it = m_windows.find(w); it != m_windows.end() && it->second.shape && it->second.shape->capturing()) {
+        return effects->drawWindow(renderTarget, viewport, w, mask, deviceRegion, data);
+    }
     if (isActive() && m_windows.contains(w) && shouldBlur(w, mask, data)) {
         blur(renderTarget, viewport, w, deviceRegion, data);
     }
@@ -413,6 +451,13 @@ bool GpuBlurEffect::drawWindow(const RenderTarget &renderTarget, const RenderVie
 
 void GpuBlurEffect::blur(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, const Region &deviceRegion, WindowPaintData &data)
 {
+    BlurData &blurData = m_windows[w];
+    // First, while no pass is under way: this draws the popup into a texture of its own.
+    GLTexture *popupAlpha = nullptr;
+    if (blurData.shape && blurData.shape->update(renderTarget, viewport)) {
+        popupAlpha = blurData.shape->texture();
+    }
+
     // Compute the effective blur shape. Note that if the window is transformed, so will be the blur shape.
     RegionF shape = blurRegion(w);
     if (data.xScale() != 1 || data.yScale() != 1) {
@@ -493,6 +538,15 @@ void GpuBlurEffect::blur(const RenderTarget &renderTarget, const RenderViewport 
     const RectF frame = w->frameGeometry();
     const float opacity = w->opacity() * data.opacity();
     ShaderBinder binder(m_onscreenShader.get());
+    const RectF popupRect = w->expandedGeometry();
+    binder.shader()->setUniform("usePopupAlpha", popupAlpha != nullptr);
+    binder.shader()->setUniform("popupAlpha", 1);
+    binder.shader()->setUniform("popupRect", QVector4D(popupRect.x() * scale, popupRect.y() * scale, popupRect.width() * scale, popupRect.height() * scale));
+    if (popupAlpha) {
+        glActiveTexture(GL_TEXTURE1);
+        popupAlpha->bind();
+        glActiveTexture(GL_TEXTURE0);
+    }
     GLShader *shader = binder.shader();
     shader->setUniform("source", 0);
     shader->setUniform("projection", viewport.projectionMatrix());
@@ -516,6 +570,11 @@ void GpuBlurEffect::blur(const RenderTarget &renderTarget, const RenderViewport 
         glDrawArrays(GL_TRIANGLES, 0, 6);
     }
     source->unbind();
+    if (popupAlpha) {
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glActiveTexture(GL_TEXTURE0);
+    }
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_BLEND);
 }
