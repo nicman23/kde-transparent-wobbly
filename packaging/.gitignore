@@ -1,0 +1,5 @@
+# makepkg output; only the recipe is tracked
+*
+!.gitignore
+!PKGBUILD
+!.SRCINFO

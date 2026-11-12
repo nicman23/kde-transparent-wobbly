@@ -15,10 +15,15 @@ them whenever KWin is updated.
 
 ## Build and install
 
-    makepkg -si                      # Arch: builds the checkout, PKGBUILD pins the KWin version
+On Arch, `packaging/PKGBUILD` builds the latest `main` from GitHub:
+
+    cd packaging && makepkg -si
+
+It pins the package to the KWin version it was built against, so pacman holds back a KWin
+update until you rebuild (`makepkg -sif`). Elsewhere:
 
     cmake -B build -G Ninja -DCMAKE_INSTALL_PREFIX=/usr && cmake --build build
-    sudo cmake --install build      # elsewhere
+    sudo cmake --install build
 
 Then enable them in System Settings → Desktop Effects (and disable Wobbly Windows and Blur).
 

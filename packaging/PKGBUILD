@@ -1,0 +1,43 @@
+# Maintainer: nicman23 <https://github.com/nicman23>
+pkgname=kde-transparent-wobbly-git
+_pkgname=kde-transparent-wobbly
+pkgver=0.8.0.r2.g032a470
+pkgrel=1
+pkgdesc="KWin effects on the GPU: wobbly windows with a frosted background, and background blur"
+arch=('x86_64')
+url="https://github.com/nicman23/kde-transparent-wobbly"
+license=('GPL-2.0-or-later')
+depends=('kwin' 'kcmutils' 'kconfig' 'kdecoration' 'ki18n' 'kwidgetsaddons' 'libxcb')
+makedepends=('git' 'cmake' 'ninja' 'extra-cmake-modules')
+provides=("$_pkgname" 'kwin-effect-gpuwobbly' 'kwin-effect-gpublur')
+conflicts=("$_pkgname" 'kwin-effect-gpuwobbly' 'kwin-effect-gpublur')
+replaces=('kwin-effect-gpuwobbly' 'kwin-effect-gpublur')
+source=("git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+    cd "$_pkgname"
+    # release tags (v1.2.3) once there are any, else the last version before tagging
+    local tag
+    if tag=$(git describe --long --tags --abbrev=7 2>/dev/null); then
+        sed 's/^v//; s/-\([0-9]*\)-g/.r\1.g/' <<<"$tag"
+    else
+        printf "0.8.0.r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+    fi
+}
+
+build() {
+    cmake -S "$_pkgname" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+    cmake --build build
+}
+
+package() {
+    # The plugins use KWin's internal effect API: they only load in the KWin version they were built
+    # against. Pinning it makes pacman refuse a KWin update until this package is rebuilt. eval keeps
+    # the build-time pin out of .SRCINFO, which cannot know it and keeps the plain kwin dependency.
+    local kwinver
+    kwinver=$(pacman -Q kwin | awk '{print $2}')
+    eval 'depends=("kwin=${kwinver%-*}" "${depends[@]:1}")'
+
+    DESTDIR="$pkgdir" cmake --install build
+}
